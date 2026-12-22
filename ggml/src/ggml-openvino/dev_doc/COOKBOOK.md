@@ -1087,10 +1087,7 @@ export GGML_OPENVINO_MOE_OP=0
 
 Verify: the answer is text, not one token repeated.
 
-Notes:
-
-- `llama-perplexity` with MoE models on the GPU: set `-b` to the `-c` value. See [Perplexity](#perplexity).
-- Other MoE limitations on the GPU: [Known Limitations](../../../../docs/backend/OPENVINO.md#known-limitations).
+Other MoE limitations on the GPU: [Known Limitations](../../../../docs/backend/OPENVINO.md#known-limitations).
 
 ## Speculative decoding
 
@@ -1242,12 +1239,12 @@ export GGML_OPENVINO_DEVICE=GPU   # or CPU
     -f wikitext-2-raw/wiki.test.raw -c 512
 ```
 
-MoE models on the GPU:
+gpt-oss on the GPU:
 
 ```bash
 # Set -b to the -c value, so that each batch holds one sequence
 export GGML_OPENVINO_DEVICE=GPU
-./build/ReleaseOV/bin/llama-perplexity -m ~/models/<moe-model>.gguf \
+./build/ReleaseOV/bin/llama-perplexity -m ~/models/gpt-oss-20b-Q4_K_M.gguf \
     -f wikitext-2-raw/wiki.test.raw -c 512 -b 512
 ```
 

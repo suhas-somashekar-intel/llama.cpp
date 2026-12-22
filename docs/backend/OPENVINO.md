@@ -453,7 +453,7 @@ Debug output, switches that turn a default optimization off, experimental option
   - granitemoe models (for example `granite-3.1-1b-a400m`) can give wrong output (one repeated token) after a short prompt.
     - **Workaround:** `GGML_OPENVINO_MOE_OP=0`. The output is correct, but prompt processing is much slower. See [MoE models on the GPU](../../ggml/src/ggml-openvino/dev_doc/COOKBOOK.md#moe-models-on-the-gpu).
   - `GGML_OPENVINO_GPU_CONFIG="INFERENCE_PRECISION_HINT=f32"` fails to compile.
-- `llama-perplexity` with MoE models needs one sequence in each batch.
+- `llama-perplexity` with gpt-oss fails to compile a graph when a batch holds several sequences and `-ub` is smaller than `-b` (`reshape.cpp:118: Output shape is not provided`).
   - **Workaround:** set `-b` to the `-c` value. See [Perplexity](../../ggml/src/ggml-openvino/dev_doc/COOKBOOK.md#perplexity).
 - With OpenVINO 2026.5, `GGML_OPENVINO_ENABLE_KV_4D=0` can stop a process that runs two models on the GPU at the same time (`CL_OUT_OF_RESOURCES`).
   - **Workaround:** keep the default (`1`). See [KV cache binding](../../ggml/src/ggml-openvino/dev_doc/README.md#kv-cache-binding).
