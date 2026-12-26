@@ -294,12 +294,19 @@ OutputVector translate_set_rows(const NodeContext & context) {
 
         auto indices_rank3 = std::make_shared<ov::op::v0::Squeeze>(
             indices, ov::op::v0::Constant::create(ov::element::i64, {1}, {0}));
-        auto one = ov::op::v0::Constant::create(ov::element::i64, {1}, {1});
-        std::vector<int> row_dims(dst_rank.get_length() - 1);
-        std::iota(row_dims.begin(), row_dims.end(), 0);
-        auto indices_rows_shape =
-            std::make_shared<ov::op::v0::Concat>(OutputVector{get_dimensions(updates_shape, row_dims), one}, 0);
-        auto indices_rows = std::make_shared<ov::op::v1::Reshape>(indices_rank3, indices_rows_shape, false);
+        Output<Node> indices_rows;
+        if (multidim_indices) {
+            auto one = ov::op::v0::Constant::create(ov::element::i64, {1}, {1});
+            std::vector<int> row_dims(dst_rank.get_length() - 1);
+            std::iota(row_dims.begin(), row_dims.end(), 0);
+            auto indices_rows_shape =
+                std::make_shared<ov::op::v0::Concat>(OutputVector{get_dimensions(updates_shape, row_dims), one}, 0);
+            indices_rows = std::make_shared<ov::op::v1::Reshape>(indices_rank3, indices_rows_shape, false);
+        } else {
+            // one index list, broadcast over the outer dims of the updates like ggml (e.g. d2t over the output rows)
+            indices_rows = std::make_shared<ov::op::v0::Unsqueeze>(
+                indices_rank3, ov::op::v0::Constant::create(ov::element::i64, {1}, {-1}));
+        }
         auto broadcasted_indices = std::make_shared<ov::op::v3::Broadcast>(indices_rows, updates_shape);
         auto rows_axis = ov::op::v0::Constant::create(ov::element::i64, ov::Shape{}, {-2});
 

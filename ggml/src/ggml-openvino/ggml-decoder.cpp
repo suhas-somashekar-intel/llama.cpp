@@ -2692,6 +2692,13 @@ static bool is_mul_mat_id_expert_weight(const ggml_tensor * node, int src_index)
     return node->op == GGML_OP_MUL_MAT_ID && src_index == 0;
 }
 
+// An integer table in a host buffer (the MoE cache slot maps) is rewritten between graph runs:
+// read it as an input instead of freezing it into a Constant.
+static bool is_host_int_table(const ggml_tensor * tensor) {
+    return (tensor->type == GGML_TYPE_I32 || tensor->type == GGML_TYPE_I64) &&
+           !ggml_backend_buffer_is_openvino(tensor->buffer);
+}
+
 std::map<std::string, std::shared_ptr<ov::Node>> GgmlOvDecoder::create_weight_nodes(ggml_cgraph * cgraph, bool naive) {
     std::map<std::string, std::shared_ptr<ov::Node>> model_weights;
     auto * nodes = cgraph->nodes;
@@ -2715,7 +2722,7 @@ std::map<std::string, std::shared_ptr<ov::Node>> GgmlOvDecoder::create_weight_no
                 src_name = "rope_freqs.weight";
             }
             ggml_backend_buffer * buffer = base->buffer;
-            if (buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS ||
+            if ((buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS && !is_host_int_table(base)) ||
                 (ggml_is_quantized(base->type) && !is_quantized_kvcache(base)) ||
                 is_mul_mat_id_expert_weight(node, i)) {
                 if (model_weights.find(src_name) == model_weights.end()) {
@@ -2772,7 +2779,7 @@ std::set<std::string> GgmlOvDecoder::collect_weight_names(ggml_cgraph * cgraph) 
                 src_name = "rope_freqs.weight";
             }
             ggml_backend_buffer * buffer = base->buffer;
-            if (buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS ||
+            if ((buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS && !is_host_int_table(base)) ||
                 (ggml_is_quantized(base->type) && !is_quantized_kvcache(base))) {
                 names.insert(src_name);
             }
@@ -2847,7 +2854,8 @@ std::shared_ptr<ov::Node> GgmlOvDecoder::create_weight_node(ggml_tensor * tensor
     static const std::set<ggml_type> weight_types = {
         GGML_TYPE_F32,  GGML_TYPE_F16,  GGML_TYPE_BF16,   GGML_TYPE_Q8_0,   GGML_TYPE_Q4_0,    GGML_TYPE_Q4_1,
         GGML_TYPE_Q5_0, GGML_TYPE_Q5_1, GGML_TYPE_Q4_K,   GGML_TYPE_Q5_K,   GGML_TYPE_Q6_K,    GGML_TYPE_MXFP4,
-        GGML_TYPE_Q2_0, GGML_TYPE_Q3_K, GGML_TYPE_IQ4_XS, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ3_S};
+        GGML_TYPE_Q2_0, GGML_TYPE_Q3_K, GGML_TYPE_IQ4_XS, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ3_S,
+        GGML_TYPE_I32,  GGML_TYPE_I64};
     if (weight_types.find(tensor->type) == weight_types.end()) {
         throw std::runtime_error("Unexpected weight tensor type: " + std::string(tensor->name) + " with type " +
                                  ggml_type_name(tensor->type));
@@ -3486,6 +3494,11 @@ void GgmlOvDecoder::compute_node_dynamic_dims() {
             if (is_inp_embd_2d(src, node)) {
                 m_node_dynamic_dims[src] = 1;
                 continue;
+            }
+            // The buffer filled for a rows scatter (the target vocab logits of a d2t map) has the token dim of the rows.
+            if (node->op == GGML_OP_SET_ROWS && i == 2 && src->op == GGML_OP_FILL && src->src[0]->op == GGML_OP_NONE &&
+                m_node_dynamic_dims.count(node->src[0]) && m_node_dynamic_dims[node->src[0]] >= 2) {
+                m_node_dynamic_dims[src->src[0]] = m_node_dynamic_dims[node->src[0]];
             }
             self(self, src);
         }

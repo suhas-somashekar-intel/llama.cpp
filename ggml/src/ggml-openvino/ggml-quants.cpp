@@ -1388,8 +1388,9 @@ OvWeight process_weight_tensor(const ggml_tensor * tensor, const void * data, vo
                                          static_cast<size_t>(tensor->ne[0])} :
                                ov::Shape{static_cast<size_t>(tensor->ne[1]), static_cast<size_t>(tensor->ne[0])};
 
-    // Handle F16/F32/BF16 weights
-    if (tensor->type == GGML_TYPE_F32 || tensor->type == GGML_TYPE_F16 || tensor->type == GGML_TYPE_BF16) {
+    // Handle F16/F32/BF16 weights and I32/I64 tables (e.g. the d2t vocab map), used as they are
+    if (tensor->type == GGML_TYPE_F32 || tensor->type == GGML_TYPE_F16 || tensor->type == GGML_TYPE_BF16 ||
+        tensor->type == GGML_TYPE_I32 || tensor->type == GGML_TYPE_I64) {
         ov::element::Type element_type;
         switch (tensor->type) {
         case GGML_TYPE_F32:
@@ -1400,6 +1401,12 @@ OvWeight process_weight_tensor(const ggml_tensor * tensor, const void * data, vo
             break;
         case GGML_TYPE_BF16:
             element_type = ov::element::bf16;
+            break;
+        case GGML_TYPE_I32:
+            element_type = ov::element::i32;
+            break;
+        case GGML_TYPE_I64:
+            element_type = ov::element::i64;
             break;
         default:
             OPENVINO_THROW("Unexpected tensor type in F16/F32/BF16 path");
