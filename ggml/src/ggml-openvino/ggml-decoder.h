@@ -476,14 +476,10 @@ public:
         ov::element::Type bound_type;
     };
 
-    // Port state of `request`, reset when the decoder runs with another request.
+    // Port state of each request. A decoder can run with two requests (see decoder_runtime_ctx::one_token_request).
     std::vector<ov_port_binding> & port_bindings(bool input, size_t n, const void * request) const {
-        if (m_bindings_request != request) {
-            m_input_bindings.clear();
-            m_output_bindings.clear();
-            m_bindings_request = request;
-        }
-        auto & v = input ? m_input_bindings : m_output_bindings;
+        auto & bindings = m_bindings[request];
+        auto & v = input ? bindings.first : bindings.second;
         if (v.size() < n) {
             v.resize(n);
         }
@@ -917,9 +913,8 @@ private:
     mutable std::map<const ggml_tensor *, kv_tensor_entry> m_kv_tensor_cache;
     mutable uint64_t m_tensor_id = 0;
     mutable uint64_t m_last_kv_tensor_id = 0;
-    mutable std::vector<ov_port_binding> m_input_bindings;
-    mutable std::vector<ov_port_binding> m_output_bindings;
-    mutable const void * m_bindings_request = nullptr;
+    // input and output port state of each request
+    mutable std::map<const void *, std::pair<std::vector<ov_port_binding>, std::vector<ov_port_binding>>> m_bindings;
 
     ModelParams m_model_params;
     ComputeParams m_compute_params;

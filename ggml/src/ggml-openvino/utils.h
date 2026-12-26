@@ -274,6 +274,13 @@ struct decoder_runtime_ctx {
 
     // Dynamic path: the request of ptr's compiled model and the names of its inputs and outputs.
     std::shared_ptr<ov::InferRequest> infer_request;
+    // GPU: a request of a second compiled model for the one-token calls of a small speculative draft model, and the
+    // counts that detect one, see ov_graph_compute_dynamic().
+    std::shared_ptr<ov::InferRequest> one_token_request;
+    int64_t n_calls = 0;
+    int n_rounds = 0;
+    int one_token_run = 0;
+    bool one_token_tried = false;
     // The model runs only this token count, because a split input has a fixed shape. 0 for any count.
     int64_t fixed_tokens = 0;
     std::vector<std::string> input_names;

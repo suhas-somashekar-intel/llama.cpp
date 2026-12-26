@@ -42,6 +42,7 @@
 #include <openvino/runtime/tensor.hpp>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -1857,6 +1858,23 @@ static bool is_split_part(const ggml_cgraph * cgraph, const graph_key & key) {
                        [](const auto & u) { return u.second < ggml_backend_buffer_get_size(u.first) / 2; });
 }
 
+// Bytes of the model weights that the graph reads.
+static size_t graph_weight_bytes(const ggml_cgraph * cgraph) {
+    std::unordered_set<const ggml_tensor *> seen;
+    size_t bytes = 0;
+    for (int i = 0; i < cgraph->n_nodes; ++i) {
+        for (const auto * src : cgraph->nodes[i]->src) {
+            const auto * root = src && src->view_src ? src->view_src : src;
+            if (root && root->buffer &&
+                ggml_backend_buffer_get_usage(root->buffer) == GGML_BACKEND_BUFFER_USAGE_WEIGHTS &&
+                seen.insert(root).second) {
+                bytes += ggml_nbytes(root);
+            }
+        }
+    }
+    return bytes;
+}
+
 enum ggml_status ov_graph_compute_dynamic(ggml_cgraph * cgraph, const std::shared_ptr<ov_runtime_context> & r_ctx) {
     auto & core = ov_singleton_core();
     const auto & config = ggml_openvino_get_compile_config();
@@ -1993,6 +2011,50 @@ enum ggml_status ov_graph_compute_dynamic(ggml_cgraph * cgraph, const std::share
             }
             ggml_decoder->add_extra_inputs();
             infer_request = entry->infer_request;
+            // A speculative draft model runs a few one-token calls, then the verify batch, in every round. The GPU
+            // plugin pays several ms each time the token count of a model changes (Qwen3-0.6B: 4 ms -> 13 ms). So a
+            // small model that runs such rounds gets a second compiled model for its one-token calls.
+            if (ggml_openvino_is_gpu() && !r_ctx->stateful && entry->fixed_tokens == 0 && c_params.input_len > 0) {
+                const bool one_token = c_params.input_len == 1;
+                // A round: up to 16 one-token calls, then up to 32 tokens. Counted in windows of 256 calls, so a
+                // chat with short answers does not get there.
+                if (entry->n_calls++ % 256 == 0) {
+                    entry->n_rounds = 0;
+                }
+                if (one_token) {
+                    entry->one_token_run++;
+                } else {
+                    if (c_params.input_len <= 32 && entry->one_token_run > 0 && entry->one_token_run <= 16) {
+                        entry->n_rounds++;
+                    }
+                    entry->one_token_run = 0;
+                }
+                if (one_token && !entry->one_token_tried && entry->n_rounds >= 8) {
+                    entry->one_token_tried = true;
+                    // The second model holds its own copy of the weights, so only a small model gets one.
+                    if (graph_weight_bytes(cgraph) <= (size_t) 2 * 1024 * 1024 * 1024) {
+                        try {
+                            std::lock_guard<std::mutex> compile_lock(r_ctx->compiled_cache->mutex);
+                            std::stringstream blob;
+                            infer_request->get_compiled_model().export_model(blob);
+                            ov::AnyMap import_config = config;
+                            import_config.erase("CACHE_DIR");
+                            auto remote_context = ggml_openvino_get_remote_context(device);
+                            auto one_token_model = remote_context.has_value() ?
+                                                       core.import_model(blob, remote_context.value(), import_config) :
+                                                       core.import_model(blob, device, import_config);
+                            entry->one_token_request =
+                                std::make_shared<ov::InferRequest>(one_token_model.create_infer_request());
+                        } catch (const std::exception & e) {
+                            GGML_LOG_WARN("ggml-openvino: no second compiled model for one-token calls: %s\n",
+                                          e.what());
+                        }
+                    }
+                }
+                if (one_token && entry->one_token_request) {
+                    infer_request = entry->one_token_request;
+                }
+            }
 
             if (stateful_kv_only) {
                 const auto * inp_pos = get_inp_pos_tensor(cgraph);
@@ -2165,6 +2227,9 @@ enum ggml_status ov_graph_compute_dynamic(ggml_cgraph * cgraph, const std::share
                 manifest_path = ggml_openvino_model_cache_manifest_path(model_cache_dir, model_fp);
             }
             entry->infer_request.reset();
+            entry->one_token_request.reset();
+            entry->n_rounds = 0;
+            entry->one_token_tried = false;
 
             // Import standalone blobs with weights before graph conversion and compilation.
             // Split models use the plugin cache instead. The decoder still maps graph I/O.
