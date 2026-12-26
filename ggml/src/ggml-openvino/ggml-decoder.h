@@ -642,6 +642,13 @@ public:
                op->src[0] != nullptr && op->src[0]->op != GGML_OP_NONE;
     }
 
+    // per-token attention temperature [1, 1, n_tokens] (build_inp_attn_scale in llama-graph.cpp)
+    static bool is_inp_attn_scale(const ggml_tensor * tensor) {
+        return tensor && (tensor->flags & GGML_TENSOR_FLAG_INPUT) && tensor->type == GGML_TYPE_F32 &&
+               tensor->ne[0] == 1 && tensor->ne[1] == 1 && tensor->ne[3] == 1 &&
+               std::strcmp(tensor->name, "inp_attn_scale") == 0;
+    }
+
     // per-token embedding scale [1, n_tokens] (inp->scale_rows in llama-graph.cpp)
     static bool is_inp_scale_rows(const ggml_tensor * tensor, const ggml_tensor * op) {
         return tensor && op->op == GGML_OP_MUL && tensor == op->src[1] &&

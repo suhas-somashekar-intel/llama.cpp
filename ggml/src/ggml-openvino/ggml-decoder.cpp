@@ -3473,6 +3473,10 @@ void GgmlOvDecoder::compute_node_dynamic_dims() {
                 m_node_dynamic_dims[src] = 1;
                 continue;
             }
+            if (is_inp_attn_scale(src)) {
+                m_node_dynamic_dims[src] = 2;
+                continue;
+            }
             if (!m_is_static && is_activation_input(src, node)) {
                 m_node_dynamic_dims[src] = 1;
                 continue;
