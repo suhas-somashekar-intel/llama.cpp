@@ -65,7 +65,7 @@ struct graph_key {
         std::unordered_set<const ggml_tensor *> dynamic_activation_inputs;
         std::vector<std::pair<size_t, const ggml_tensor *>> external_inputs;
         int64_t n_tokens = 0;
-        auto add_name = [this](const char * name) {
+        auto add_name = [this](std::string_view name) {
             names_hash ^= std::hash<std::string_view>{}(name) + 0x9e3779b9 + (names_hash << 6) + (names_hash >> 2);
         };
         for (int i = 0; i < n_leaves; ++i) {
@@ -74,6 +74,10 @@ struct graph_key {
         for (int i = 0; i < n_nodes; ++i) {
             const auto * node = cgraph->nodes[i];
             add_name(node->name);
+            if (node->op == GGML_OP_SCALE) {
+                // The scale and bias become Constants, and a LoRA adapter scale can change between graphs.
+                add_name(std::string_view(reinterpret_cast<const char *>(node->op_params), 2 * sizeof(float)));
+            }
             if (!is_static && node->op == GGML_OP_ROPE) {
                 n_tokens = node->src[1]->ne[0] / GgmlOvDecoder::get_inp_pos_n_planes(node);
             }
