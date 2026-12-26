@@ -951,6 +951,12 @@ int GgmlOvDecoder::compute_op_case(const ggml_tensor * node) const {
             weight->ne[1] > 1 && weight->ne[2] == 1 && weight->ne[3] == 1 && ggml_openvino_is_gpu()) {
             return 1;
         }
+        // one weight per group (talkie's Q gain): the GPU fuses it into RMS as a weight along the row
+        if (norm->op == GGML_OP_RMS_NORM && weight->op == GGML_OP_NONE && weight->ne[0] == 1 && norm->ne[0] > 1 &&
+            weight->ne[1] == norm->ne[1] && weight->ne[1] > 1 && weight->ne[2] == 1 && weight->ne[3] == 1 &&
+            ggml_openvino_is_gpu()) {
+            return 1;
+        }
         break;
     }
     case GGML_OP_GATED_DELTA_NET: {
